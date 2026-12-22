@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vishal Retail Billing System</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style> @media print{ body *{visibility:hidden} #invoice,#invoice *{visibility:visible} #invoice{position:absolute;left:0;top:0;width:100%} } </style>
+</head>
+<body class="bg-gray-100">
+<div class="flex">
+  <!-- Sidebar -->
+  <div class="w-56 bg-gray-900 text-white min-h-screen p-4 hidden md:block">
+    <h1 class="text-xl font-bold mb-6">🛒 Vishal Retail</h1>
+    <button onclick="show('dash')" class="block w-full text-left py-2">📊 Dashboard</button>
+    <button onclick="show('pos')" class="block w-full text-left py-2">🧾 Billing / POS</button>
+    <button onclick="show('stock')" class="block w-full text-left py-2">📦 Products</button>
+    <button onclick="show('history')" class="block w-full text-left py-2">📜 Sales History</button>
+  </div>
+
+  <div class="flex-1 p-4">
+    <div class="md:hidden flex gap-2 mb-4">
+      <button onclick="show('dash')" class="bg-gray-900 text-white px-3 py-2 rounded">Dashboard</button>
+      <button onclick="show('pos')" class="bg-green-600 text-white px-3 py-2 rounded">Billing</button>
+      <button onclick="show('stock')" class="bg-blue-600 text-white px-3 py-2 rounded">Products</button>
+      <button onclick="show('history')" class="bg-purple-600 text-white px-3 py-2 rounded">History</button>
+    </div>
+
+    <!-- Dashboard -->
+    <div id="dash">
+      <h2 class="text-2xl font-bold mb-4">Dashboard</h2>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="bg-white p-4 rounded shadow">Today Sales<br><b id="todaySales" class="text-2xl">₹0</b></div>
+        <div class="bg-white p-4 rounded shadow">Total Bills<br><b id="totalBills" class="text-2xl">0</b></div>
+        <div class="bg-white p-4 rounded shadow">Products<br><b id="totalProd" class="text-2xl">0</b></div>
+        <div class="bg-red-100 p-4 rounded shadow">Low Stock<br><b id="lowStock" class="text-2xl">0</b></div>
+      </div>
+    </div>
+
+    <!-- POS -->
+    <div id="pos" class="hidden">
+      <h2 class="text-2xl font-bold mb-4">Billing Counter</h2>
+      <input id="custName" placeholder="Customer Name" class="border p-2 rounded mr-2">
+      <input id="custMobile" placeholder="Mobile Number" class="border p-2 rounded">
+      <input id="search" onkeyup="renderProducts()" placeholder="🔍 Search product / barcode..." class="border p-3 rounded w-full my-4">
+      <div id="productGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4"></div>
+      
+      <div class="bg-white p-4 rounded shadow">
+        <h3 class="font-bold">Cart</h3>
+        <div id="cart"></div>
+        <div class="mt-3">
+          Discount % <input id="discount" type="number" value="0" class="border w-20 p-1" oninput="renderCart()">
+          GST % <select id="gst" onchange="renderCart()" class="border p-1"><option>0</option><option>5</option><option>12</option><option>18</option></select>
+        </div>
+        <h3 class="text-xl font-bold mt-3">Total: ₹<span id="total">0</span></h3>
+        <button onclick="checkout()" class="bg-green-600 text-white px-6 py-3 rounded mt-3 w-full">✅ Generate Bill & Print</button>
+      </div>
+      <div id="invoice" class="bg-white p-4 mt-4 hidden"></div>
+    </div>
+
+    <!-- Stock -->
+    <div id="stock" class="hidden">
+      <h2 class="text-2xl font-bold mb-4">Add Product</h2>
+      <div class="bg-white p-4 rounded grid grid-cols-2 gap-3">
+        <input id="pName" placeholder="Product Name" class="border p-2">
+        <input id="pPrice" type="number" placeholder="Selling Price ₹" class="border p-2">
+        <input id="pCost" type="number" placeholder="Cost Price ₹" class="border p-2">
+        <input id="pQty" type="number" placeholder="Stock Qty" class="border p-2">
+        <input id="pCode" placeholder="Barcode (optional)" class="border p-2">
+        <button onclick="addProduct()" class="bg-blue-600 text-white rounded">+ Add Product</button>
+      </div>
+      <div id="stockList" class="mt-4"></div>
+    </div>
+
+    <!-- History -->
+    <div id="history" class="hidden">
+      <h2 class="text-2xl font-bold mb-4">Sales History</h2>
+      <div id="historyList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let products = JSON.parse(localStorage.getItem('products')) || [
+ {id:1,name:'Rice 1kg',price:60,cost:50,qty:100,code:'1001'},
+ {id:2,name:'Sugar 1kg',price:45,cost:38,qty:50,code:'1002'},
+ {id:3,name:'Milk 500ml',price:30,cost:25,qty:20,code:'1003'},
+ {id:4,name:'Oil 1L',price:140,cost:120,qty:5,code:'1004'}
+];
+let sales = JSON.parse(localStorage.getItem('sales')) || [];
+let cart = [];
+
+function save(){ localStorage.setItem('products',JSON.stringify(products)); localStorage.setItem('sales',JSON.stringify(sales)); updateDash(); }
+function show(id){ ['dash','pos','stock','history'].forEach(x=>document.getElementById(x).classList.add('hidden')); document.getElementById(id).classList.remove('hidden'); renderAll(); }
+function updateDash(){
+  let today = new Date().toDateString();
+  let t = sales.filter(s=>new Date(s.date).toDateString()==today).reduce((a,b)=>a+b.total,0);
+  document.getElementById('todaySales').innerText='₹'+t;
+  document.getElementById('totalBills').innerText=sales.length;
+  document.getElementById('totalProd').innerText=products.length;
+  document.getElementById('lowStock').innerText=products.filter(p=>p.qty<10).length;
+}
+function renderProducts(){
+  let q=document.getElementById('search').value.toLowerCase();
+  document.getElementById('productGrid').innerHTML = products.filter(p=>p.name.toLowerCase().includes(q)||p.code==q).map(p=>`
+  <div onclick="addToCart(${p.id})" class="bg-white p-3 rounded shadow cursor-pointer">
+    <b>${p.name}</b><br>₹${p.price}<br><small>Stock: ${p.qty}</small>
+  </div>`).join('');
+}
+function addToCart(id){
+  let p=products.find(x=>x.id==id); if(p.qty<=0) return alert('Out of Stock!');
+  let c=cart.find(x=>x.id==id); c?c.qty++:cart.push({...p,qty:1}); renderCart();
+}
+function renderCart(){
+  let sub=cart.reduce((a,b)=>a+b.price*b.qty,0);
+  let disc=sub*document.getElementById('discount').value/100;
+  let gst=(sub-disc)*document.getElementById('gst').value/100;
+  let total=Math.round(sub-disc+gst);
+  document.getElementById('cart').innerHTML=cart.map((c,i)=>`<div class="flex justify-between py-1">${c.name} x ${c.qty} <span>₹${c.price*c.qty} <button onclick="cart.splice(${i},1);renderCart()">❌</button></span></div>`).join('')||'Cart empty';
+  document.getElementById('total').innerText=total; return total;
+}
+function addProduct(){
+  products.push({id:Date.now(),name:pName.value,price:+pPrice.value,cost:+pCost.value,qty:+pQty.value,code:pCode.value});
+  save(); renderAll(); alert('Product Added!');
+}
+function checkout(){
+  if(!cart.length) return alert('Cart empty');
+  let total=renderCart();
+  cart.forEach(c=>{ products.find(p=>p.id==c.id).qty-=c.qty; });
+  let bill={id:'BILL'+Date.now(),date:new Date(),customer:custName.value||'Walk-in',mobile:custMobile.value,items:cart,total};
+  sales.push(bill); save();
+  document.getElementById('invoice').classList.remove('hidden');
+  document.getElementById('invoice').innerHTML=`<center><h2><b>VISHAL RETAIL STORE</b></h2>Peravurani<br>${bill.id}<br>Customer: ${bill.customer} ${bill.mobile}</center><hr>${cart.map(c=>`${c.name} x${c.qty} = ₹${c.price*c.qty}<br>`).join('')}<hr><b>Total: ₹${total}</b><br><center>Thank You! Visit Again 🙏</center>`;
+  window.print(); cart=[]; renderAll();
+}
+function renderAll(){
+  renderProducts(); renderCart(); updateDash();
+  document.getElementById('stockList').innerHTML=products.map(p=>`<div class="bg-white p-3 mb-2 rounded flex justify-between"><span><b>${p.name}</b> - ₹${p.price} | Stock: ${p.qty}</span><button onclick="products=products.filter(x=>x.id!=${p.id});save();renderAll()" class="text-red-600">Delete</button></div>`).join('');
+  document.getElementById('historyList').innerHTML=sales.slice().reverse().map(s=>`<div class="bg-white p-3 mb-2 rounded"><b>${s.id}</b> - ${s.customer} - ₹${s.total}<br><small>${new Date(s.date).toLocaleString()}</small></div>`).join('')||'No sales yet';
+}
+renderAll();
+</script>
+</body>
+</html>
